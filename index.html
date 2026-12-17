@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>제약 원가 마감 따라가기</title>
+<meta name="claude:search" content="가상 제약사의 1월·2월 원가결산을 13단계로 따라가는 학습용 시뮬레이터입니다. 입고 단가 정산, 원부재료 수불(총평균 연누계), 생산 마감, 2단 배부기준, Lot 재료비·가공비·원가 집계, 제상품 수불, 결산 분개, 재고 대사 순서로 진행합니다. 2월 결산에서는 1~2월 누계 재계산, 1월 Lot 재평가, 다음 달 1일 차감 전표, 2월 몫 계산을 보여 줍니다. 고장 시나리오를 켜면 숫자와 검증이 다시 계산되고 진단 단계에서 어디서 잡히는지 보여 줍니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#070f26);--pan:light-dark(#f1f3f9,#0e1a38);--ink:light-dark(#0b1f4b,#e9edf7);--mute:light-dark(#4a5679,#a5b0cc);--line:light-dark(#d8dded,#243358);--acc:#e0115f;--accs:light-dark(#fde6ee,#3b0b20);--blue:#0b1f4b;--b1:light-dark(#0b1f4b,#5d78c9);--b2:light-dark(#7486bb,#8fa2d8);--btn:light-dark(#0b1f4b,#ffffff);--btnt:light-dark(#ffffff,#0b1f4b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Red Hat Text","Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display","Noto Sans KR",system-ui,sans-serif;line-height:1.2;margin:0}
+a{color:inherit}
+.band{padding-block:clamp(24px,4vw,44px);padding-inline:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+header{background:var(--blue);color:#fff}
+header h1{font-size:clamp(30px,5vw,46px);font-weight:700;line-height:1.1}
+header p{max-width:66ch;color:#cdd6ef;margin:.7em 0 0}
+header small{display:block;color:#93a3d1;font-size:13px;margin-top:6px}
+#flow{margin-top:26px;display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}
+.node{flex:1 1 120px;background:#14295f;border:2px solid #2b4389;border-radius:10px;padding:10px 12px;color:#fff;transition:background .2s,color .2s}
+.node.on{background:#fff;color:var(--blue);border-color:var(--acc);box-shadow:0 0 0 3px rgba(224,17,95,.4)}
+.node b{display:block;font-size:15px}
+.node span{display:block;font-size:13px;opacity:.75}
+.node strong{display:block;font:700 18px/1.25 "Red Hat Display","Noto Sans KR",sans-serif;margin-top:4px}
+.arr{align-self:center;color:#8195cf;font-size:18px}
+@media(max-width:900px){.arr{display:none}.node{flex-basis:140px}}
+nav{border-bottom:1px solid var(--line);background:var(--bg)}
+#chips{display:flex;gap:8px;overflow-x:auto;padding-block:12px}
+button,select,input{font:inherit;color:inherit}
+#chips button{flex:none;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:var(--pan);cursor:pointer;font-size:15px}
+#chips button.cur{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:clamp(20px,3vw,40px);align-items:start}
+@media(max-width:940px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:941px){aside{position:sticky;top:16px}}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:18px}
+.seg button{min-height:44px;padding:0 18px;border:0;background:var(--pan);cursor:pointer;font-weight:500}
+.seg button span{font-size:13px;opacity:.75;margin-left:6px}
+.seg button[aria-pressed=true]{background:var(--btn);color:var(--btnt);font-weight:700}
+.alert{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:var(--acc);color:#fff;border-radius:10px;padding:10px 14px;margin-bottom:18px;font-weight:500}
+.alert button{min-height:40px;padding:0 14px;border-radius:8px;border:0;background:#fff;color:var(--acc);font-weight:700;cursor:pointer}
+#scount{color:var(--acc);font-weight:700;font-size:14px}
+#stitle{font-size:clamp(26px,3.6vw,36px);margin:4px 0 12px}
+#what{max-width:70ch}
+#what p{margin:0 0 .7em}
+#calc{margin-top:14px}
+#calc h3{font-size:18px;margin:24px 0 6px}
+#calc p{max-width:70ch}
+.feb{border-left:4px solid var(--acc);background:var(--accs);border-radius:0 10px 10px 0;padding:14px 18px;margin-bottom:8px}
+.feb h3{margin-top:0!important}
+.feb .scroll{background:var(--bg);border-radius:6px;padding:0 6px}
+.formula{background:var(--accs);padding:10px 14px;border-radius:8px;font-weight:500}
+.mute{color:var(--mute);font-size:14px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--mute);font-weight:500;padding:6px 8px;border-bottom:2px solid var(--line)}
+td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th:not(:first-child),td:not(:first-child){text-align:right}
+.left td,.left th{text-align:left!important}
+tr.sub td{font-weight:700;background:var(--pan)}
+tr.hl td{font-weight:700;color:var(--acc)}
+.bars{margin-top:18px}
+.bars h3{margin-top:14px!important}
+.bar{display:grid;grid-template-columns:4.5em minmax(0,1fr) 10.5em;gap:10px;align-items:center;margin:6px 0;font-size:15px}
+.bar b{font-weight:500;text-align:right;font-variant-numeric:tabular-nums}
+.track{height:18px;background:var(--pan);border-radius:4px;overflow:hidden}
+.track i{display:block;height:100%}
+.b1{background:var(--b1)}.b2{background:var(--b2)}.b3{background:var(--acc)}
+@media(max-width:520px){.bar{grid-template-columns:4.5em minmax(0,1fr)}.bar b{grid-column:2;text-align:left;font-size:14px}}
+.check{margin-top:10px;padding:12px 16px;border-radius:8px;background:var(--pan)}
+.check.ok{background:var(--accs)}
+.check.bad{background:var(--acc);color:#fff}
+.check b{color:var(--acc);margin-right:8px}
+.check.bad b{color:#fff}
+.card{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-top:14px}
+.card.on{border:2px solid var(--acc)}
+.card h3{margin:0 0 4px!important}
+.card p{margin:0 0 8px}
+.box{background:var(--pan);border-radius:10px;padding:16px 18px;margin-top:22px}
+.box h3{font-size:17px;margin-bottom:6px}
+.box p{margin:0}
+.box ul{margin:0;padding-left:1.2em}
+.box li{margin:4px 0}
+.src{display:inline-flex;align-items:center;min-height:44px;margin-top:6px;font-weight:500}
+.pager{display:flex;justify-content:space-between;gap:12px;margin-top:26px}
+.pager button,.btn{min-height:44px;padding:0 20px;border-radius:8px;border:1px solid var(--line);background:var(--pan);cursor:pointer;font-weight:500}
+aside .btn{background:var(--bg)}
+#next{background:var(--btn);color:var(--btnt);border-color:var(--btn)}
+button:disabled{opacity:.4;cursor:default}
+aside{display:grid;gap:16px}
+aside section{background:var(--pan);border-radius:10px;padding:16px 18px}
+aside h2{font-size:17px;margin-bottom:4px}
+label{display:block;font-size:14px;color:var(--mute);margin-top:12px}
+.tick{display:flex;gap:10px;align-items:center;min-height:44px;margin-top:2px;color:var(--ink);font-size:15px;cursor:pointer}
+.tick input{width:20px;height:20px;accent-color:var(--acc);flex:none}
+input[type=number],select{width:100%;min-height:44px;font-size:16px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+#may{max-width:200px}
+.kpi{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}
+.kpi:last-child{border:0}
+.kpi span{font-size:14px;color:var(--mute)}
+.kpi strong{font:700 21px/1.2 "Red Hat Display","Noto Sans KR",sans-serif;font-variant-numeric:tabular-nums}
+.kpi.main strong,.kpi.warn strong{color:var(--acc)}
+#copied{font-size:14px;color:var(--acc);margin-left:8px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:7.5em;text-align:start!important}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;white-space:normal;color:var(--mute);font-size:13px}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band">
+  <div class="in">
+    <h1>제약 원가 마감 따라가기</h1>
+    <p>가상 제약사의 1월·2월 원가결산을 노션 「2. 월 원가결산」과 같은 순서로 따라갑니다. 2월 결산으로 바꾸면 연누계가 1월 Lot까지 다시 계산하는 모습을 볼 수 있어요. 오른쪽에서 가정을 바꾸거나 고장 시나리오를 켜면 모든 숫자가 다시 계산됩니다.</p>
+    <small>모든 숫자는 가상 회사의 예시예요. 계산 방식은 노션 정리를 따랐지만, 실제 시스템의 세부 규칙을 모두 담지는 않았습니다.</small>
+    <div id="flow" aria-label="원가결산 흐름도"></div>
+  </div>
+</header>
+<nav class="band" style="padding-block:0">
+  <div class="in"><div id="chips" role="tablist" aria-label="결산 단계"></div></div>
+</nav>
+<main class="band">
+  <div class="in grid">
+    <article>
+      <div class="seg" role="group" aria-label="결산 월">
+        <button type="button" data-mo="1">1월 결산</button>
+        <button type="button" data-mo="2">2월 결산<span>1~2월 누계</span></button>
+      </div>
+      <div id="alert"></div>
+      <div id="scount"></div>
+      <h2 id="stitle"></h2>
+      <div id="what"></div>
+      <div id="calc"></div>
+      <div class="box">
+        <h3>실무 포인트</h3>
+        <p id="tip"></p>
+        <a class="src" id="src" hidden></a>
+      </div>
+      <div class="box">
+        <h3>선배에게 확인할 질문</h3>
+        <ul id="qs"></ul>
+        <p class="mute" style="margin-top:10px">들은 답은 노션에 정리하세요. 복사하면 노션 할 일 목록 형식으로 붙습니다.</p>
+        <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><button class="btn" id="copy" type="button">모든 단계 질문 복사</button><button class="btn" id="oldcopy" type="button" hidden>예전에 쓴 메모 복사</button><span id="copied" role="status"></span></div>
+      </div>
+      <div class="pager">
+        <button id="prev" type="button">← 이전 단계</button>
+        <button id="next" type="button">다음 단계 →</button>
+      </div>
+    </article>
+    <aside>
+      <section>
+        <h2>가정 바꿔 보기</h2>
+        <label for="api">주성분 1월 입고 단가 (원/kg)</label>
+        <input id="api" type="number" min="100000" step="50000" inputmode="numeric">
+        <label for="api2">주성분 2월 입고 단가 (원/kg, 2월 결산에서 사용)</label>
+        <input id="api2" type="number" min="100000" step="50000" inputmode="numeric">
+        <label for="basis">감가상각비·전력비의 Lot 배부 기준</label>
+        <select id="basis">
+          <option value="mh">ManHour (작업시간)</option>
+          <option value="qty">생산량 (표준 공수 환산)</option>
+          <option value="lot">Lot 수 (표준 공수 환산)</option>
+        </select>
+        <label for="done">완성 판정 기준</label>
+        <select id="done">
+          <option value="in">영업 입고일</option>
+          <option value="test">시험 판정일</option>
+        </select>
+        <div style="margin-top:12px"><button class="btn" id="reset" type="button">기본값으로</button></div>
+      </section>
+      <section>
+        <h2>고장 시나리오</h2>
+        <p class="mute" style="margin:0">1월 원천 자료에 흔한 실수를 넣고 결산을 다시 돌려요.</p>
+        <div id="scs"></div>
+        <div style="margin-top:8px"><button class="btn" id="scoff" type="button">모두 끄기</button></div>
+      </section>
+      <section>
+        <h2 id="kh"></h2>
+        <div class="kpi"><span id="kl0"></span><strong id="k0"></strong></div>
+        <div class="kpi main"><span id="kl1"></span><strong id="k1"></strong></div>
+        <div class="kpi"><span id="kl2"></span><strong id="k2"></strong></div>
+        <div class="kpi"><span>기말 재공</span><strong id="k3"></strong></div>
+        <div class="kpi"><span id="kl4"></span><strong id="k4"></strong></div>
+        <div class="kpi" id="k5w"><span>검증 실패</span><strong id="k5"></strong></div>
+      </section>
+    </aside>
+  </div>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i);
+const sum=(a,f)=>a.reduce((t,x)=>t+f(x),0);
+const W=n=>Math.round(n).toLocaleString('ko-KR');
+const WS=n=>(n<-.5?'−':'')+W(Math.abs(n));
+const Q=n=>Number.isInteger(n)?n.toLocaleString('ko-KR'):n.toLocaleString('ko-KR',{maximumFractionDigits:2});
+const D1=n=>(Math.round(n*10)/10).toLocaleString('ko-KR',{minimumFractionDigits:1,maximumFractionDigits:1});
+const U=n=>n<1000?D1(n):W(n);
+const MW=n=>(n/1e6).toLocaleString('ko-KR',{minimumFractionDigits:1,maximumFractionDigits:1})+'백만원';
+const P=n=>(Math.round(n*1000)/10).toLocaleString('ko-KR')+'%';
+const NB='';
+const NOTION={main:['2. 월 원가결산',''],n1:['2-1. 재고 흐름',''],n2:['2-2. 입고 단가 정산·원부재료 수불',''],n3:['2-3. 생산 마감·배부기준',''],n4:['2-4. 원가계산(NEW)',''],n5:['2-5. 제상품 수불·결산마감 분개',''],n6:['2-6. 재고 숫자 대사','']};
+
+const MATS=[
+  {id:'api',name:'주성분 X',u:'kg',kind:'원료',open:[20,1800000],ins:[{no:'입고 1',mo:1,q:30,p:null},{no:'입고 2',mo:1,q:20,p:null,unc:true},{no:'입고 8',mo:2,q:30,p:null}]},
+  {id:'lac',name:'부형제(유당)',u:'kg',kind:'원료',open:[200,8000],ins:[{no:'입고 3',mo:1,q:500,p:8400},{no:'입고 9',mo:2,q:400,p:8600}]},
+  {id:'coat',name:'코팅제',u:'kg',kind:'원료',open:[10,60000],ins:[{no:'입고 4',mo:1,q:20,p:63000},{no:'입고 10',mo:2,q:10,p:64000}]},
+  {id:'ptp',name:'PTP 시트(10정)',u:'장',kind:'부재료',open:[5000,40],ins:[{no:'입고 5',mo:1,q:30000,p:42},{no:'입고 11',mo:2,q:50000,p:43}]},
+  {id:'btl',name:'병(100정용)',u:'개',kind:'부재료',open:[1000,300],ins:[{no:'입고 6',mo:1,q:3000,p:320}]},
+  {id:'box',name:'단상자',u:'개',kind:'부재료',open:[2000,150],ins:[{no:'입고 7',mo:1,q:12000,p:160},{no:'입고 12',mo:2,q:20000,p:165}]}
+];
+const ETC=[{m:'api',mo:1,q:.5,use:'실험',acc:'시험연구비'},{m:'lac',mo:1,q:2,use:'손실',acc:'재고감모손실'},{m:'api',mo:2,q:.3,use:'실험',acc:'시험연구비'}];
+const MLOT=[
+  {id:'M-01',name:'X정 나정 1배치',std:140,qty:500000,act:{1:{out:{api:10,lac:115,coat:5},back:{lac:5},mh:120}}},
+  {id:'M-02',name:'X정 나정 2배치',std:140,qty:500000,act:{1:{out:{api:10,lac:110},back:{},mh:60},2:{out:{coat:5},back:{},mh:80}}},
+  {id:'M-03',name:'X정 나정 3배치',std:140,qty:500000,act:{2:{out:{api:10,lac:110},back:{},mh:50}}}
+];
+const PLOT=[
+  {id:'P-01',name:'X정 30T PTP',from:'M-01',mo:1,qty:330000,out:{ptp:33000,box:11000},mh:90,std:90,n:11000,u:'상자',ind:'1/28',test:'1/30',inMo:1,testMo:1,fg:'t30'},
+  {id:'P-02',name:'X정 100T 병',from:'M-01',mo:1,qty:150000,out:{btl:1500,box:1500},mh:30,std:30,n:1500,u:'병',ind:'1/31',test:'2/3',inMo:1,testMo:2,fg:'t100'},
+  {id:'P-03',name:'X정 30T PTP',from:'M-02',mo:2,qty:480000,out:{ptp:48000,box:16000},mh:130,std:130,n:16000,u:'상자',ind:'2/25',test:'2/27',inMo:2,testMo:2,fg:'t30'}
+];
+const EL=a=>[
+  {name:'급여(제조)',acc:'급여',accBy:'급여대장: 제조 대상자',cc:'제조팀',ct:'직접',cls:'노무비',amt:a[0],proc:'직접비: 제조',r:{mfg:1,pkg:0},lot:'mh'},
+  {name:'급여(포장)',acc:'급여',accBy:'급여대장: 포장 대상자',cc:'포장팀',ct:'직접',cls:'노무비',amt:a[1],proc:'직접비: 포장',r:{mfg:0,pkg:1},lot:'mh'},
+  {name:'급여(일반)',acc:'급여',accBy:'급여대장: 나머지',cc:'관리팀',ct:'간접',cls:'노무비',amt:a[2],proc:'인원 6 : 4',r:{mfg:.6,pkg:.4},lot:'mh'},
+  {name:'감가상각비',acc:'감가상각비',accBy:'계정 하나 = 요소 하나',cc:'공장 공통',ct:'간접',cls:'경비',amt:a[3],proc:'면적 7 : 3',r:{mfg:.7,pkg:.3},lot:'sel'},
+  {name:'전력비',acc:'전력비',accBy:'계정 하나 = 요소 하나',cc:'공장 공통',ct:'간접',cls:'경비',amt:a[4],proc:'면적 7 : 3',r:{mfg:.7,pkg:.3},lot:'sel'},
+  {name:'소모품비',acc:'소모품비',accBy:'계정 하나 = 요소 하나',cc:'공장 공통',ct:'간접',cls:'경비',amt:a[5],proc:a[6],r:a[7],lot:'mh'}
+];
+const ELEMS={1:EL([12e6,5e6,3e6,8e6,6e6,2e6,'ManHour 180 : 120',{mfg:.6,pkg:.4}]),2:EL([12.5e6,5.5e6,3e6,8e6,6.4e6,1.6e6,'ManHour 130 : 130',{mfg:.5,pkg:.5}])};
+const FG=[
+  {id:'t30',name:'X정 30T PTP',u:'상자',open:[1000,3300],sold:{1:9000,2:15000},smp:{1:50,2:30}},
+  {id:'t100',name:'X정 100T 병',u:'병',open:[200,10000],sold:{1:150,2:600},smp:{1:0,2:0}}
+];
+const EXTRA=1.5e6;
+const SC=[
+  {id:'unc',name:'입고 금액 미확정',desc:'주성분 입고 2(20kg)의 확정금액이 1월 마감 때 0원이었어요. 2월 결산에서는 그사이 확정된 것으로 봅니다.',pre:'입고 단가 정산 자료 확인: 확정금액이 0인 입고',sym:'1월 주성분 평균단가가 낮아지고, 그 단가를 쓰는 Lot 원가와 매출원가가 함께 낮아져요.',look:'입고 확정금액, 원가 반영률, 입고 비교(전표 금액 대 확정금액)',hint2:'2월 결산에서는 금액이 확정돼 누계 숫자는 맞아요. 대신 1월에 덜 잡힌 금액이 2월 몫에 한꺼번에 들어와 2월 매출원가가 커집니다.',step:2},
+  {id:'noord',name:'지시 연결 없는 출고',desc:'P-01의 PTP 33,000장 불출이 포장지시와 연결되지 않았어요.',pre:'생산 실적 자료 확인: 지시 없는 출고',sym:'수불에는 생산 투입으로 잡혔는데 P-01 재료비에는 없어요. 30T 원가가 낮게 나옵니다.',look:'출고의 지시번호가 실제 지시와 이어지는지',hint2:'1월 원천을 고치지 않으면 2월 누계 계산에도 그대로 다시 들어가요.',step:6},
+  {id:'nostd',name:'표준 공수 누락',desc:'M-02 품목의 표준 공수가 비어 있어요.',pre:'생산 실적 자료 확인: 표준 공수 대비 실적',sym:'재공 진척률이 0이 되고, 생산량·Lot 수 기준 배부에서 M-02 몫이 0이 돼요.',look:'표준 공수, 품목의 원가 공정, 그 기준의 Lot 기준량',hint:'ManHour 기준에서는 숫자가 그대로예요. Lot 배부 기준을 생산량이나 Lot 수로 바꾸면 영향이 보입니다.',step:5},
+  {id:'nomh',name:'작업시간 미입력',desc:'P-02의 작업 실적 30시간이 입력되지 않았어요.',pre:'생산 실적 자료 확인: 표준 공수 대비 실적 (실적 없음)',sym:'P-02가 포장 가공비를 받지 못해 100T 원가가 낮아지고, 그만큼 P-01이 떠안아 30T 원가가 올라가요.',look:'작업시간 원가 이관 결과, Lot 기준량',step:5},
+  {id:'nopkg',name:'포장 작업시간 전체 누락',desc:'1월 P-01, P-02 모두 작업 실적이 없어요.',pre:'배부기준 자료 확인: 그 달 배부율이 전부 0인 기준',sym:'1월 포장 공정 가공비를 나눠 받을 Lot이 없어 금액이 어디에도 붙지 않아요.',look:'해당 기준의 원천 자료(작업시간)와 배부구분 설정',step:7},
+  {id:'nocost',name:'원가요소 미등록 계정',desc:'1월 수선비 150만 원 전표가 들어왔는데 원가요소마스터에 등록되지 않았어요.',pre:'배부기준 자료 확인: 원가요소 누락',sym:'그 금액이 원가 계산에서 통째로 빠져요. 장부의 제조경비보다 Lot 원가가 작아집니다.',look:'원가요소마스터 등록과 원가분류·배부구분',step:7}
+];
+const OFF=Object.fromEntries(SC.map(x=>[x.id,false]));
+const BN={mh:'ManHour',qty:'생산량 환산',lot:'Lot 수 환산'};
+const upto=(o,R)=>{let t=0;for(let k=1;k<=R;k++)t+=o[k]||0;return t};
+const bvm=(x,b,k)=>{const mh=x.mhBy[k]||0;if(b==='mh')return mh;if(!x.std)return 0;let prev=0;for(let j=1;j<k;j++)prev+=x.mhBy[j]||0;return (b==='qty'?x.qty:1)*(Math.min(1,(prev+mh)/x.std)-Math.min(1,prev/x.std))};
+
+function calc(s,R){
+  const m={};
+  for(const x of MATS){
+    let iq=0,ia=0,slip=0;
+    const ins=x.ins.filter(i=>i.mo<=R).map(i=>{const p=i.p??(i.mo===2?s.api2:s.api),fa=i.q*p,a=(i.unc&&s.unc&&R===1)?0:fa;iq+=i.q;ia+=a;slip+=fa;return{...i,p,fa,a}});
+    const oa=x.open[0]*x.open[1],tq=x.open[0]+iq;
+    m[x.id]={...x,ins,iq,ia,slip,oa,avg:(oa+ia)/tq,avgFull:(oa+slip)/tq,use:0,etc:0};
+  }
+  const lots={},ML=[],PL=[];
+  for(const L0 of MLOT){
+    const mos=Object.keys(L0.act).map(Number).filter(k=>k<=R);if(!mos.length)continue;
+    const L={...L0,std:s.nostd&&L0.id==='M-02'?0:L0.std,type:'제조',proc:'mfg',mhBy:{},lab:0,exp:0,conv:0,mat:0,lines:[]},agg={};
+    for(const k of mos){const a=L0.act[k];L.mhBy[k]=a.mh;for(const j in a.out){agg[j]=agg[j]||{out:0,back:0};agg[j].out+=a.out[j];agg[j].back+=a.back[j]||0}}
+    for(const j in agg){const q=agg[j].out-agg[j].back,a=q*m[j].avg;m[j].use+=q;L.mat+=a;L.lines.push({k:j,out:agg[j].out,back:agg[j].back,q,p:m[j].avg,a})}
+    L.mh=upto(L.mhBy,R);lots[L.id]=L;ML.push(L);
+  }
+  for(const L0 of PLOT){
+    if(L0.mo>R)continue;
+    const mh=(s.nopkg&&L0.mo===1)||(s.nomh&&L0.id==='P-02')?0:L0.mh;
+    const L={...L0,mh,mhBy:{[L0.mo]:mh},type:'포장',proc:'pkg',lab:0,exp:0,conv:0,mat:0,lines:[]};
+    for(const j in L0.out){const q=L0.out[j],cut=!!(s.noord&&L.id==='P-01'&&j==='ptp'),a=q*m[j].avg;m[j].use+=q;if(!cut)L.mat+=a;L.lines.push({k:j,out:q,back:0,q,p:m[j].avg,a:cut?0:a,cut})}
+    lots[L.id]=L;PL.push(L);
+  }
+  const etc=ETC.filter(e=>e.mo<=R).map(e=>{m[e.m].etc+=e.q;return{...e,name:m[e.m].name,u:m[e.m].u,a:e.q*m[e.m].avg}});
+  const mats=Object.values(m);
+  for(const x of mats){x.useA=x.use*x.avg;x.etcA=x.etc*x.avg;x.endQ=x.open[0]+x.iq-x.use-x.etc;x.endA=x.endQ*x.avg}
+  const rawUse=sum(mats.filter(x=>x.kind==='원료'),x=>x.useA),subUse=sum(mats.filter(x=>x.kind==='부재료'),x=>x.useA);
+  const all=[...ML,...PL],un={mfg:0,pkg:0},elemBy={};
+  for(let k=1;k<=R;k++){
+    const act=all.filter(x=>x.mhBy[k]!==undefined),groups={mfg:act.filter(x=>x.proc==='mfg'),pkg:act.filter(x=>x.proc==='pkg')};
+    elemBy[k]=ELEMS[k].map(e=>{
+      const b=e.lot==='sel'?s.basis:'mh',proc={mfg:e.amt*e.r.mfg,pkg:e.amt*e.r.pkg};
+      for(const pk in groups){const g=groups[pk],tot=sum(g,x=>bvm(x,b,k));if(!tot){un[pk]+=proc[pk];continue}for(const x of g){const a=proc[pk]*bvm(x,b,k)/tot;x[e.cls==='노무비'?'lab':'exp']+=a;x.conv+=a}}
+      return{...e,b,pt:e.proc,proc};
+    });
+  }
+  const elemAll=[].concat(...Object.values(elemBy)),es={};
+  for(const e of elemAll){const o=es[e.name]||(es[e.name]={name:e.name,acc:e.acc,accBy:e.accBy,cc:e.cc,ct:e.ct,procs:[],amt:0,mfg:0,pkg:0});o.amt+=e.amt;o.mfg+=e.proc.mfg;o.pkg+=e.proc.pkg;if(!o.procs.includes(e.pt))o.procs.push(e.pt)}
+  const slipSum=sum(elemAll,e=>e.amt),procSum=sum(elemAll,e=>e.proc.mfg+e.proc.pkg),lotConv=sum(all,x=>x.conv);
+  const labor=sum(elemAll.filter(e=>e.cls==='노무비'),e=>e.amt),exp=slipSum-labor,extra=s.nocost?EXTRA:0,bookExp=exp+extra;
+  for(const x of ML){x.total=x.mat+x.conv;x.moved=PL.some(p=>p.from===x.id);x.prog=x.std?Math.min(1,x.mh/x.std):0}
+  for(const x of PL){const sib=PL.filter(p=>p.from===x.from);x.share=x.qty/sum(sib,p=>p.qty);x.tr=lots[x.from].total*x.share;x.total=x.tr+x.mat+x.conv;x.unit=x.total/x.n;x.done=(s.done==='test'?x.testMo:x.inMo)<=R}
+  const fin=sum(PL.filter(x=>x.done),x=>x.total),wip=sum(ML.filter(x=>!x.moved),x=>x.total)+sum(PL.filter(x=>!x.done),x=>x.total);
+  const lotMat=sum(all,x=>x.mat),input=lotMat+lotConv;
+  const fg=FG.map(g=>{const ps=PL.filter(p=>p.fg===g.id),dn=ps.filter(p=>p.done),inQ=sum(dn,p=>p.n),inA=sum(dn,p=>p.total),oa=g.open[0]*g.open[1],q=g.open[0]+inQ,avg=(oa+inA)/q,sold=upto(g.sold,R),smp=upto(g.smp,R),endQ=q-sold-smp;
+    const o={...g,sold,smp,oa,inQ,inA,avg,salA:sold*avg,smpA:smp*avg,endQ,endA:endQ*avg,whQ:g.open[0]+sum(ps.filter(p=>p.inMo<=R),p=>p.n)-sold-smp};o.cogsF=o.oa+o.inA-o.smpA-o.endA;return o});
+  const cogs=sum(fg,g=>g.cogsF),sales=sum(fg,g=>g.salA);
+  const tmc=rawUse+subUse+labor+bookExp,cogm=tmc-wip;
+  const ck=(id,step,label,a,b,al,bl,stop)=>({id,step,label,ok:Math.abs(a-b)<1,a,b,al,bl,stop});
+  const checks=[
+    ck('mat',6,'재료비 대사',lotMat,rawUse+subUse,'Lot 재료비 합','수불 생산 투입 금액'),
+    ck('slip',7,'가공비 계정 대사',slipSum+extra,slipSum,'제조원가 계정 전표 합','원가요소로 잡힌 합'),
+    ck('proc',7,'공정 합 = Lot 합',procSum,lotConv,'공정 합','Lot 합',true),
+    ck('lot',8,'투입 = 완성 + 재공',input,fin+wip,'Lot 투입 원가','완성 + 재공',true),
+    ck('cogm',10,'제조원가명세서 대사',cogm,fin,'당기제품제조원가','완성 Lot 원가 합'),
+    ck('cogs',10,'매출원가 대조',cogs,sales,'결산 양식 매출원가','판매 출고 금액')
+  ];
+  const fails=checks.filter(c=>!c.ok);
+  return{R,m,mats,etc,lots,ML,PL,elemBy,elemSum:Object.values(es),un,slipSum,procSum,lotConv,lotMat,labor,exp,extra,bookExp,rawUse,subUse,fin,wip,input,fg,cogs,sales,tmc,cogm,checks,fails,halted:fails.some(c=>c.stop),
+    fgDiff:fg.filter(g=>g.whQ!==g.endQ).length,inDiff:mats.filter(x=>Math.abs(x.slip-x.ia)>=1).length,
+    nDone:PL.filter(x=>x.done).length,nWip:ML.filter(x=>!x.moved).length+PL.filter(x=>!x.done).length,lot30:lots[R===2?'P-03':'P-01']};
+}
+
+const row=(c,cls)=>({c,cls});
+const tbl=(head,rows,cls)=>`<div class="scroll"><table${cls?` class="${cls}"`:''}><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr${r.cls?` class="${r.cls}"`:''}>${r.c.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const ckH=(r,id)=>{const c=r.checks.find(c=>c.id===id);return `<div class="check ${c.ok?'ok':'bad'}"><b>${c.ok?'일치':'차이 '+W(Math.abs(c.a-c.b))+'원'}</b>${c.label}: ${c.al} ${W(c.a)}원, ${c.bl} ${W(c.b)}원${!c.ok&&c.stop?'. 실제 시스템은 여기서 계산을 멈추고 이전 결과를 남겨요.':''}</div>`};
+const qa=(q,a)=>Q(q)+' / '+W(a);
+const dlt=(a,b)=>{const v=a-b;return Math.abs(v)<.5?'변화 없음':(v>0?'+':'−')+W(Math.abs(v))+'원'};
+const MO=()=>S.mo===2?'2월':'1월';
+const RNG=()=>S.mo===2?'1~2월 누계':'1월';
+const feb=(h,body)=>`<div class="feb"><h3>${h}</h3>${body}</div>`;
+const stOf=(r,id)=>{const x=r.lots[id];if(!x)return '없음';if(x.proc==='mfg')return x.moved?'포장으로 이전':'재공';return x.done?'완성':'재공'};
+
+const yr=p=>{const cum=(10000+36000+100*p)/500,mon=(17250+100*p)/250,cumAmt=320*cum,may=cumAmt-23000;return tbl(['','연누계 총평균 (회사 설정)','월총평균'],[
+  row(['읽는 범위','1월~5월','5월만']),
+  row(['단가 계산',`(10,000 + 36,000 + ${W(100*p)}) ÷ 500`,`(17,250 + ${W(100*p)}) ÷ 250`]),
+  row(['평균단가',D1(cum)+'원',D1(mon)+'원'],'hl'),
+  row(['화면의 생산 투입 금액',W(cumAmt)+' (1~5월 320kg 누계)',W(120*mon)+' (5월 120kg)']),
+  row(['5월 몫',W(may)+' (누계 − 4월 누계 23,000)',W(120*mon)]),
+  row(['그중 앞 달 투입분 재평가',W(may-120*cum)+' (200kg × 단가 변화)','없음'])])};
+
+const cogsOf=s=>S.mo===2?calc(s,2).cogs-calc(s,1).cogs:calc(s,1).cogs;
+const diag=r=>{
+  const R=S.mo,b0={...S,...OFF},base=calc(b0,R),baseC=cogsOf(b0),act=SC.filter(x=>S[x.id]),cl=S.mo===2?'제품매출원가 (2월 몫)':'제품매출원가';
+  const card=x=>{const s1={...S,...OFF,[x.id]:true},one=calc(s1,R),oneC=cogsOf(s1),f=one.fails;
+    const same=Math.abs(one.lot30.unit-base.lot30.unit)<.5&&Math.abs(one.lots['P-02'].unit-base.lots['P-02'].unit)<.5&&Math.abs(one.wip-base.wip)<.5&&Math.abs(oneC-baseC)<.5;
+    const ver=f.length?f.map(c=>c.label+(c.stop?' (계산 중단)':'')).join(', '):same?'모두 통과. 지금 설정에서는 원가 숫자도 그대로예요.':'모두 통과. 숫자는 틀렸는데 검증이 못 잡는 조용한 고장이에요.';
+    const hint=[x.hint,S.mo===2?x.hint2:''].filter(Boolean).join(' ');
+    return `<div class="card${S[x.id]?' on':''}"><h3>${x.name}${S[x.id]?' · 켜짐':''}</h3><p>${x.desc}</p>`+tbl(['','내용'],[
+      row(['증상',x.sym]),
+      row(['계산 전에 잡는 곳',x.pre]),
+      row(['계산 검증',ver],f.length?'':'hl'),
+      row([`30T 1상자 (${base.lot30.id})`,dlt(one.lot30.unit,base.lot30.unit)]),
+      row(['100T 1병 (P-02)',dlt(one.lots['P-02'].unit,base.lots['P-02'].unit)]),
+      row(['기말 재공',dlt(one.wip,base.wip)]),
+      row([cl,dlt(oneC,baseC)]),
+      row(['먼저 볼 곳',x.look])],'left')+(hint?`<p class="mute" style="margin-top:8px">${hint}</p>`:'')+`<button class="btn" type="button" data-go="${x.step}" style="margin-top:10px">관련 단계로 가기</button></div>`};
+  const head=act.length?`<div class="check ${r.fails.length?'bad':'ok'}"><b>${r.fails.length?'검증 실패 '+r.fails.length+'건':'검증 모두 통과'}</b>켜진 시나리오 ${act.length}개를 함께 적용한 결과예요.${r.fails.length?' 실패한 검증: '+r.fails.map(c=>c.label).join(', '):' 숫자가 틀렸는데도 통과했다면 조용한 고장이에요.'}</div><h3>켜진 시나리오</h3>`+act.map(card).join('')+(act.length<SC.length?'<h3>나머지 시나리오 (하나씩 켰을 때)</h3>'+SC.filter(x=>!S[x.id]).map(card).join(''):'')
+    :'<p class="formula">아직 켜진 시나리오가 없어요. 아래는 각 시나리오를 하나만 켰을 때의 결과예요. 오른쪽에서 켜 보고 각 단계를 다시 돌아보세요.</p>'+SC.map(card).join('');
+  return head+'<p class="mute">영향은 고장이 없는 상태와 비교한 차이예요. 다른 가정(단가, 배부 기준, 완성 판정)은 지금 설정을 따릅니다.</p>';
+};
+
+const NODES=[
+  {id:'rm',t:'원부재료 수불',l:['생산 투입액','누계 생산 투입액'],s:3,v:r=>MW(r.rawUse+r.subUse)},
+  {id:'cl',t:'생산 마감',l:['완성 · 재공 Lot','완성 · 재공 Lot'],s:4,v:r=>`${r.nDone}개 · ${r.nWip}개`},
+  {id:'ds',t:'배부기준',l:['나눌 가공비','누계 가공비'],s:5,v:r=>MW(r.labor+r.exp)},
+  {id:'cc',t:'원가 계산',l:['Lot 투입 원가','누계 Lot 투입 원가'],s:8,v:r=>MW(r.input)},
+  {id:'jp',t:'제상품 수불',l:['기말 제품','기말 제품'],s:9,v:r=>MW(sum(r.fg,g=>g.endA))},
+  {id:'ac',t:'결산 분개',l:['제품매출원가','매출원가 2월 몫'],s:10,v:(r,J)=>MW(S.mo===2?r.cogs-J.cogs:r.cogs)},
+  {id:'rc',t:'재고 대사',l:['설명할 차이','설명할 차이'],s:11,v:r=>(r.fgDiff+r.inDiff)+'건'}
+];
+
+const EVENTS=[
+  [1,'1/6','주성분 30kg 입고 수량 저장','원료','+30kg. 시험 판정 뒤 가용'],
+  [1,'1/10','M-01 원료 불출','원료','저장 즉시 감소. 주성분 −10kg, 부형제 −115kg'],
+  [1,'1/12','M-01 부형제 5kg 반입','원료','+5kg. 생산 투입에서 차감'],
+  [1,'1/20','주성분 20kg 입고','원료','+20kg'],
+  [1,'1/28','P-01 생산 실적 → 영업 입고','제품','+11,000상자'],
+  [1,'1/29','주문 9,000상자 등록','제품','없음. 가용 수량에서만 빠짐'],
+  [1,'1/30','피킹','제품','−9,000상자'],
+  [1,'1/31','P-02 영업 입고','제품','+1,500병'],
+  [1,'1/31','견본 출고 50상자','제품','−50상자'],
+  [2,'2/1','1월 타계정·결산 분개의 차감 전표','장부','수량 변화 없음. 1월 누계 금액을 되돌림'],
+  [2,'2/3','P-02 시험 판정','제품','수량 변화 없음. 시험 판정일 기준이면 이때 원가상 완성'],
+  [2,'2/10','주성분 30kg 입고','원료','+30kg'],
+  [2,'2/12','M-02 코팅제 5kg 불출','원료','−5kg. 1월에 시작한 Lot에 추가 투입'],
+  [2,'2/15','M-03 원료 불출','원료','주성분 −10kg, 부형제 −110kg'],
+  [2,'2/25','P-03 영업 입고','제품','+16,000상자'],
+  [2,'2/28','2월 피킹','제품','30T −15,000상자, 100T −600병']
+];
+
+const STEPS=[
+{c:'전체 흐름',t:'한 달 동안 제품 하나에 든 돈을 계산한다',n:['rm','cl','ds','cc','jp','ac','rc'],src:'main',
+ w:'<p>월 원가결산은 재고 기록과 자재 단가에서 시작해요. 직접 알 수 있는 비용은 Lot에 바로 싣고, 함께 쓴 비용은 기준을 정해 나눕니다. 계산한 원가는 제상품 재고 금액이 되고, 결산 분개로 장부에 옮겨져요.</p><p>1월 결산은 회사 설정인 총평균 연누계에서도 그 달만 계산하는 것과 같아서 흐름을 단순하게 볼 수 있어요. 위에서 2월 결산으로 바꾸면 연누계가 실제로 어떻게 움직이는지 보입니다. 숫자가 틀어졌을 때 어디서 잡히는지는 마지막 고장 진단 단계에서 봐요.</p>',
+ tip:'원천 자료를 고쳤다면 원가 계산만 다시 하지 말고, 그 자료를 읽는 집계부터 다시 합니다. 단가가 있어야 재료비를 곱하고, 비율이 있어야 공통비를 나눌 수 있어요.',
+ q:['우리 팀은 매월 며칠쯤 원가 마감을 시작하고, 묶음별로 누가 맡나요?','원가 계산을 여러 번 다시 돌리게 되는 가장 흔한 이유는 무엇인가요?'],
+ f2:(F,J)=>feb('2월 결산은 1월부터 다시 계산한다','<p>연누계에서는 2월 결산이 1월 결과를 이어받지 않아요. 1월 1일~2월 말을 한 기간으로 통째로 다시 계산하고, 기초는 전년 12월 말이에요. 그래서 화면 금액은 모두 1~2월 누계이고, 2월 몫은 누계에서 1월 마감 누계를 빼서 봅니다.</p>'+tbl(['항목','1월 마감','1~2월 누계','2월 몫'],[
+   row(['원부재료 생산 투입',W(J.rawUse+J.subUse),W(F.rawUse+F.subUse),W(F.rawUse+F.subUse-J.rawUse-J.subUse)]),
+   row(['가공비 (장부)',W(J.labor+J.bookExp),W(F.labor+F.bookExp),W(F.labor+F.bookExp-J.labor-J.bookExp)]),
+   row(['당기제품제조원가',W(J.cogm),W(F.cogm),W(F.cogm-J.cogm)]),
+   row(['제품매출원가',W(J.cogs),W(F.cogs),W(F.cogs-J.cogs)],'hl'),
+   row(['기말 재공',W(J.wip),W(F.wip),'잔액이라 빼지 않음'])],'stack')),
+ calc:r=>`<h3>${RNG()}의 Lot</h3>`+tbl(['Lot','종류','내용','작업시간',`${MO()} 말 상태`],[
+   ...r.ML.map(x=>row([x.id,'제조',`${x.name}, 이론 ${W(x.qty)}정`,x.mh+'시간',x.moved?'완료, 포장 Lot으로 이어짐':`진행 중 (진척률 ${P(x.prog)})`])),
+   ...r.PL.map(x=>row([x.id,'포장',`${x.from} ${W(x.qty)}정 → ${x.fg==='t30'?'30T':'100T'} ${W(x.n)}${x.u}`,x.mh+'시간',x.done?`완성 (${S.done==='test'?'시험 판정 '+x.test:'영업 입고 '+x.ind})`:`재공 (시험 판정 ${x.test} 예정)`]))],'stack left')
+   +`<p class="mute">${RNG()} 판매: 30T ${W(r.fg[0].sold)}상자, 100T ${W(r.fg[1].sold)}병. 견본 출고: 30T ${W(r.fg[0].smp)}상자.</p>`},
+{c:'재고 흐름',t:'물건이 언제 재고가 되고 언제 빠지는가',n:['rm','jp'],src:'n1',
+ w:'<p>재고 서랍은 두 개예요. 원료·자재는 남은 수량 칸 없이 입출고 기록을 모아 조회할 때 계산하고(계산재고), 제품·상품은 창고·위치·제조번호별 칸에 직접 더하고 뺍니다(가감재고).</p><p>일어난 일을 순서대로 보면 어느 동작에서 재고가 바뀌는지 알 수 있어요.</p>',
+ tip:'주문을 등록해도 제품 서랍은 줄지 않고 피킹 때 줄어요. 원료 불출은 저장하는 순간 출고 완료로 기록돼 바로 줄어듭니다. 원자재 재고는 고칠 수량 칸이 없어서 기타입출고 기록을 더해 바로잡아요.',
+ q:['시험이 필요한 원료는 판정까지 보통 며칠 걸리고, 그동안 생산 계획은 어떻게 하나요?','반품은 접수·분류·폐기를 따로 기록한다는데, 서랍 수량은 언제 바뀌나요?'],
+ f2:()=>feb('2월에 새로 생기는 일','<p>2월 1일에는 물건이 아니라 장부가 먼저 움직여요. 1월 말 타계정 전표와 결산 분개가 누계 금액이라서, 다음 날 음수 차감 전표로 되돌린 뒤 2월 말에 1~2월 누계로 다시 만들어요.</p>'),
+ calc:()=>tbl(['날짜','동작','서랍','재고 변화'],EVENTS.filter(e=>e[0]<=S.mo).map(e=>row(e.slice(1))),'stack left')},
+{c:'입고 단가 정산',t:'입고 금액부터 확정한다',n:['rm'],src:'n2',
+ w:'<p>자재 평균단가는 금액 합 ÷ 수량 합이에요. 입고 금액이 비어 있으면 수량은 들어가는데 금액은 0이라 평균단가가 낮아집니다. 수불 집계보다 입고 단가 정산이 먼저인 이유예요.</p><p>오른쪽 고장 시나리오에서 「입고 금액 미확정」을 켜 보세요. 주성분 단가가 크게 떨어지고, 그 단가를 쓰는 Lot 원가와 매출원가까지 함께 낮아집니다.</p>',
+ tip:'자료 확인에서 확정금액이 0인 입고를 먼저 찾아요. 입고 비교는 회계 전표 금액과 입고 확정금액을 거래처별로 맞춰 보는데, 수량이 아니라 금액을 비교합니다.',
+ q:['확정금액이 늦게 들어오는 대표적인 경우는 무엇이고, 마감 때 누가 챙기나요?','원가 반영률은 어떤 자재에 왜 쓰나요?'],
+ f2:(F,J)=>{const a=F.m.api,j=J.m.api;return feb('앞 달의 빈 금액도 이번 달 단가를 바꾼다',S.unc
+   ?`<p>1월 마감 때 입고 2가 0원이라 주성분 단가가 ${W(j.avg)}원이었어요. 2월에 확정되면서 1~2월 누계 단가는 ${W(a.avg)}원이 됐습니다. 1월에 쓴 주성분 ${Q(j.use)}kg도 이 단가로 다시 매겨져, 1월에 덜 잡힌 ${W(j.use*(a.avg-j.avg))}원이 2월 몫에 함께 들어가요.</p>`
+   :`<p>2월 입고 8은 kg당 ${W(S.api2)}원이에요. 1월 마감 단가 ${W(j.avg)}원과 섞여 1~2월 누계 단가는 ${W(a.avg)}원이 됩니다. 오른쪽 「주성분 2월 입고 단가」를 바꿔 보세요. 1월에 쓴 주성분의 금액까지 2월에 다시 매겨집니다.</p>`)},
+ calc:r=>{const rows=[];for(const x of r.mats)for(const i of x.ins){const d=i.fa-i.a;rows.push(row([i.no,i.mo+'월',x.name,Q(i.q)+x.u,W(i.fa),W(i.a),d?W(d):'0'],d?'hl':''))}
+   const a=r.m.api;return tbl(['입고','월','품목','수량','전표 금액','확정금액','차이'],rows,'stack')+`<p class="formula">주성분 평균단가 (${RNG()}) ${W(a.avg)}원/kg${Math.abs(a.avgFull-a.avg)>=1?`, 금액을 확정하면 ${W(a.avgFull)}원/kg`:''}</p>`}},
+{c:'원부재료 수불',t:'수불을 집계해 자재 평균단가를 정한다',n:['rm'],src:'n2',
+ w:'<p>품목별로 기초, 입고, 출고, 기말을 정리한 것이 수불이에요. 평균단가가 정해지면 출고와 기말 금액은 수량 × 단가로 나옵니다.</p><p>출고는 두 갈래예요. 제조·추가 불출은 생산 투입이 되어 Lot 재료비로 가고, 실험·샘플·손실 같은 출고는 타계정이 되어 비용 계정으로 전표가 만들어져요. 불출했다가 돌려받은 반입은 생산 투입에서 뺍니다.</p>',
+ tip:'연누계에서는 화면 금액이 1월부터의 누계예요. 이번 달 몫은 전월 누계를 빼서 봅니다. 타계정 전표도 누계라서 다음 달 1일에 차감 전표로 되돌리고, 다음 달 말에 새 누계로 다시 만들어요. 12월에는 차감 전표를 만들지 않습니다.',
+ q:['위탁 입고 같은 다른 입고 구분은 각각 어떤 업무인가요?','타계정 전표를 직접 고쳐 쓰는 경우가 있나요? 다시 만들면 고친 값이 사라지는데 어떻게 관리하나요?','2월 몫 안에 섞인 1월분 재평가는 실무에서 따로 설명하거나 관리하나요?'],
+ f2:(F,J)=>{const rows=F.mats.map(x=>{const j=J.m[x.id],rev=j.use*(x.avg-j.avg);return row([x.name,U(j.avg),U(x.avg),W(j.useA),W(x.useA),W(x.useA-j.useA),WS(rev)],Math.abs(rev)>=1?'hl':'')});
+   const je=sum(J.etc,e=>e.a),fe=sum(F.etc,e=>e.a);
+   return feb('2월 몫 = 누계 − 1월 마감 누계','<p>2월 수불은 1월 1일~2월 말을 다시 집계해요. 화면의 생산 투입 금액은 누계라서 2월 몫은 1월 마감 금액을 빼야 하고, 그 안에는 1월 투입분을 새 단가로 다시 매긴 몫이 섞여 있어요.</p>'
+   +tbl(['품목','1월 마감 단가','누계 단가','1월 마감 투입 금액','누계 투입 금액','2월 몫','그중 1월분 재평가'],rows,'stack')
+   +'<h3>타계정 전표의 흐름</h3>'+tbl(['일자','전표','금액'],[row(['1/31','1월 타계정 전표 (1월 누계)',W(je)]),row(['2/1','차감 전표 (1월 전표를 음수로)','−'+W(je)]),row(['2/28','2월 타계정 전표 (1~2월 누계)',W(fe)]),row(['2월 장부에 남는 금액','',W(fe-je)],'sub')],'stack'))},
+ calc:r=>'<p class="formula">평균단가 = (기초 금액 + 입고 금액) ÷ (기초 수량 + 입고 수량)</p>'+(S.mo===2?'<p class="mute">2월 결산의 기초는 1월 말이 아니라 전년 12월 말이고, 입고·출고는 1~2월 누계예요.</p>':'')
+  +tbl(['품목','기초 (전년 말)',`입고 (${RNG()})`,'평균단가','생산 투입','타계정','기말'],r.mats.map(x=>row([x.name+' ('+x.u+')',qa(x.open[0],x.oa),qa(x.iq,x.ia),U(x.avg),qa(x.use,x.useA),x.etc?qa(x.etc,x.etcA):'',qa(x.endQ,x.endA)],x.id==='api'?'hl':'')),'stack')
+  +`<h3>타계정 출고 (${RNG()})</h3>`+tbl(['출고 용도','차변','대변','금액'],r.etc.map(e=>row([`${e.mo}월 ${e.name} ${Q(e.q)}${e.u} ${e.use}`,e.acc,'원재료',W(e.a)])),'stack')
+  +(S.mo===1?`<h3>연누계 총평균은 무엇이 다른가</h3><p>회사 설정은 1월부터 그 달까지를 한 묶음으로 다시 계산해요. 노션 2-2의 5월 예시로 보면, 기초(전년 말) 100kg × 100원, 1~4월 입고 300kg × 120원, 1~4월 투입 200kg과 샘플 50kg으로 4월 말 기말은 150kg × 115원 = 17,250원이에요. 5월에는 100kg이 들어오고 120kg을 투입했습니다.</p><label for="may">5월 입고 단가 (원/kg)</label><input id="may" type="number" min="1" step="5" inputmode="numeric" value="${S.may}"><div id="yr">${yr(S.may)}</div><p class="mute">이 회사 숫자로 보려면 위에서 2월 결산을 고르세요.</p>`:'')},
+{c:'생산 마감',t:'생산 결과를 원가 자료로 옮긴다',n:['cl'],src:'n3',
+ w:'<p>생산 마감은 생산 결과를 원가가 읽는 네 가지 자료로 옮겨요. 완성 Lot, 월말 재공 Lot, Lot·공정별 작업시간, 위탁 입고입니다. 이 자료가 있어야 배부기준이 비율을 만들 수 있어요.</p><p>완성 여부는 설정된 날짜로 정해요. 영업 입고일 기준이면 1월 31일에 들어온 P-02는 1월에 완성이지만, 시험 판정일 기준이면 판정이 2월 3일이라 1월에는 재공입니다. 오른쪽에서 완성 판정 기준을 바꿔 보세요.</p>',
+ tip:'실적을 고쳤다면 생산 마감, 배부기준, 원가 계산 순서로 다시 돌려요. 표준 공수가 없으면 재공 진척률이 0이 되고 생산금액 기준 배부에서 몫이 0이 됩니다.',
+ q:['운영 환경의 완성 판정 기준은 입고일인가요, 시험 판정일인가요? 그렇게 정한 이유는?','재포장이나 폐기 지시는 완성으로 보나요?'],
+ f2:()=>feb('1월 재공이 2월에 완성으로',`<p>M-02는 1월에 60시간 일하고 재공으로 남았다가 2월에 80시간을 더 일해 끝나고 P-03으로 이어져요. 연누계 계산은 1월 말 재공 금액을 이어받지 않고, 1월 작업분까지 다시 읽어 M-02를 처음부터 쌓습니다.${S.done==='test'?' P-02도 시험 판정이 2월 3일이라 2월 결산(범위 1~2월)에서는 완성이에요.':''}</p>`),
+ calc:r=>{const hr=x=>{const e=Object.entries(x.mhBy),t=sum(e,([,v])=>v);return t?(e.length>1?e.map(([k,v])=>`${k}월 ${v}`).join(' + ')+' = ':'')+t+'시간':'미입력'},sd=x=>x.std?x.std+'시간':'없음';
+   return tbl(['Lot','작업시간','표준 공수','영업 입고일','시험 판정일',`${MO()} 판정`],[
+   ...r.ML.map(x=>row([x.id+' 제조',hr(x),sd(x),'','',x.moved?'포장 Lot으로 이전':'재공 (진척률 '+P(x.prog)+')'],x.std&&x.mh?'':'hl')),
+   ...r.PL.map(x=>row([x.id+' 포장',hr(x),sd(x),x.ind,x.test,x.done?'완성':'재공'],x.done&&x.mh?'':'hl'))],'stack')
+   +'<p class="formula">'+r.ML.filter(x=>x.moved).map(x=>{const q=sum(r.PL.filter(p=>p.from===x.id),p=>p.qty);return `${x.id} 생산 수율: 포장 ${W(q)}정 ÷ 이론 ${W(x.qty)}정 = ${P(q/x.qty)}`}).join('<br>')+'</p>'}},
+{c:'배부기준',t:'함께 쓴 비용을 나눌 비율을 만든다',n:['ds'],src:'n3',
+ w:'<p>배부는 두 번 일어나요. 원가요소를 원가 공정(제조·포장)으로 나눌 때의 기준과, 공정 안에서 Lot으로 나눌 때의 기준이 따로 있습니다. 기준을 바꿔도 총액은 그대로이고 Lot 사이의 몫만 달라져요.</p><p>생산량과 Lot 수 기준은 표준 공수 대비로 환산해요. 1월 M-02는 표준 140시간 중 60시간만 일했으니, 생산량 기준이면 이론 500,000정의 60/140만 인정합니다. 오른쪽에서 감가상각비·전력비의 Lot 기준을 바꿔 보세요.</p>',
+ tip:'직접비·면적·인원처럼 Lot 단계 비율이 따로 없는 기준은 Lot으로 내릴 때 ManHour를 써요. 기준집계를 다시 하면 면적·인원 같은 직접 정한 비율만 남고, 계산으로 만드는 비율은 새로 만들어집니다.',
+ q:['면적·인원 비율은 누가 언제 갱신하나요?','가동시간이나 제조MH·포장MH 기준은 실제로 어떤 원가요소에 쓰나요?','연누계에서 1~2월 가공비를 Lot에 나눌 때 월별 배부율로 나누나요, 누계 기준으로 다시 나누나요?'],
+ f2:()=>feb('2월 배부는 2월 작업으로','<p>이 페이지는 2월 가공비를 2월 작업시간으로 나누고, 1월분은 1월 기준으로 나눈 그대로 쓴다고 가정했어요. 노션에도 원천별 세부 배부식은 확인 필요로 남아 있어서, 누계 범위의 배부율을 실제로 어떻게 읽는지는 선배에게 확인해 보세요.</p><p>M-02는 1월까지 60시간을 일했기 때문에, 2월 생산량 환산은 이론 500,000정 × (140 − 60) ÷ 140으로 남은 몫만 인정해요.</p>'),
+ calc:r=>`<h3>${MO()} 원가요소를 공정으로</h3>`+tbl(['원가요소','구분','전표 금액','공정 기준','제조','포장','Lot 기준'],r.elemBy[r.R].map(e=>row([e.name,e.cls,W(e.amt),e.pt,P(e.r.mfg),P(e.r.pkg),BN[e.b]],e.lot==='sel'?'hl':'')),'stack')
+  +`<h3>${MO()} 공정 안에서 Lot으로 (기준량)</h3>`+tbl(['Lot','공정','ManHour','생산량 환산','Lot 수 환산'],Object.values(r.lots).filter(x=>x.mhBy[r.R]!==undefined).map(x=>row([x.id,x.type,Q(x.mhBy[r.R]),W(bvm(x,'qty',r.R)),D1(bvm(x,'lot',r.R))],(x.mhBy[r.R]&&x.std)?'':'hl')),'stack')
+  +`<p class="mute">생산량 환산 = 이론 생산량 × (이번 달까지 누적 작업시간 ÷ 표준 공수 − 지난달까지 누적 작업시간 ÷ 표준 공수). 앞 달에 인정한 몫은 빼고 계산해요. 표준 공수가 없으면 환산값은 0입니다.</p>`},
+{c:'재료비',t:'Lot별 투입 수량에 평균단가를 곱한다',n:['rm','cc'],src:'n4',
+ w:'<p>원가 계산의 첫 단계예요. 제조 불출과 포장 불출 수량에 수불의 평균단가를 곱해 Lot 재료비를 만듭니다. 원료는 제조지시로, 부재료는 포장지시로 Lot을 찾아요.</p><p>반입은 음수로 반영하고, 단가를 못 찾으면 0원으로 계산됩니다.</p>',
+ tip:'지시와 연결되지 않은 출고는 Lot 재료비에서 빠질 수 있어요. 자재별 투입 합을 수불의 출고 금액에 1원 단위로 맞추는데, 차이가 크면 보정에서 빠지니 재료비가 낮게 나오면 지시번호부터 확인합니다.',
+ q:['단가를 못 찾아 0원으로 계산된 자재는 실무에서 어떻게 발견하나요?'],
+ f2:(F,J)=>feb('끝난 1월 Lot의 재료비도 바뀐다','<p>M-01, P-01, P-02는 1월에 끝난 Lot인데도 2월 결산에서 재료비가 달라져요. 1~2월 투입 수량 전체에 누계 평균단가를 다시 곱하기 때문이에요.</p>'+tbl(['Lot','1월 마감 재료비','1~2월 누계 계산','차이'],Object.values(F.lots).map(x=>{const j=J.lots[x.id];return row([x.id,j?W(j.mat):'',W(x.mat),j?WS(x.mat-j.mat):'2월 새 Lot'],j&&Math.abs(x.mat-j.mat)>=1?'hl':'')}),'stack')),
+ calc:r=>{const rows=[];for(const x of Object.values(r.lots)){for(const l of x.lines)rows.push(row([x.id,r.m[l.k].name,Q(l.out),l.back?'−'+Q(l.back):'',Q(l.q)+r.m[l.k].u,U(l.p),l.cut?'0 (지시 연결 없음)':W(l.a)],l.cut?'hl':''));rows.push(row([x.id+' 합계','','','','','',W(x.mat)],'sub'))}
+   return tbl(['Lot','자재',`불출 (${RNG()})`,'반입','투입','단가','금액'],rows,'stack')+ckH(r,'mat')}},
+{c:'가공비',t:'전표 비용을 공정과 Lot으로 내린다',n:['ds','cc'],src:'n4',
+ w:'<p>가공비는 제조원가 계정 전표의 차변에서 와요. 계정 → 원가요소 × 원가센터 → 원가요소 × 원가 공정 → Lot 순서로 네 단을 내려가며 나눕니다. 단을 내려갈 때마다 합계는 그대로여야 하고, 줄어드는 단이 있으면 거기서 금액이 샌 거예요.</p><p>1단에서 급여는 한 계정을 급여대장 기준으로 세 원가요소로 나누고, 나머지 계정은 원가요소 하나로 그대로 갑니다. 2단에서 전표의 부서가 원가센터를 정해요. 3단에서 제조팀·포장팀 같은 직접 센터는 자기 공정으로 그대로 가고, 관리팀·공장 공통 같은 간접 센터는 인원·면적·ManHour 기준으로 공정에 나눠요. 4단은 공정 안의 Lot으로 나누는 배부기준 단계의 비율을 씁니다.</p><p class="mute">실제 회사의 원가센터 구성을 몰라서 센터를 넷으로 단순화했어요. 간접 센터를 공정에 나누는 세부 방식은 노션에도 확인 필요로 남아 있습니다.</p>',
+ tip:'계정별 배부 합이 전표 금액과 100원 넘게 다르거나 공정 합과 Lot 합이 크게 다르면 계산이 멈춰요. 실제 시스템은 설비로 지정한 감가상각비를 설비 가동시간으로 따로 나눠서, 가동시간이 없는 지시는 상각비를 받지 못합니다.',
+ q:['우리 회사의 원가센터는 어떻게 나뉘고, 간접 센터(관리·공무 등)는 어떤 기준으로 공정에 나누나요?','감가상각비의 설비 배부는 일반 배부와 어떻게 다른가요?','가공비가 0원으로 나온 Lot을 만나면 보통 어디부터 보나요?'],
+ f2:(F,J)=>feb('전표 범위도 1~2월',`<p>가공비 총액은 회계일자가 1월 1일~2월 말인 전표에서 와요. 1월 ${W(J.slipSum)}원 + 2월 ${W(F.slipSum-J.slipSum)}원 = ${W(F.slipSum)}원이 누계로 다시 나뉩니다.</p>`),
+ calc:r=>{const E=r.elemSum,accs={};for(const e of E)(accs[e.acc]=accs[e.acc]||[]).push(e);
+   const t1=[];for(const a in accs){const g=accs[a],tot=sum(g,e=>e.amt);g.forEach((e,i)=>t1.push(row([i?'':a,i?'':W(tot),e.name,W(e.amt),e.accBy])))}
+   if(r.extra)t1.push(row(['수선비',W(r.extra),'(없음)','0','원가요소 미등록이라 빠짐'],'hl'));
+   t1.push(row(['합계',W(r.slipSum+r.extra),'',W(r.slipSum),''],'sub'));
+   const t2=[...E.map(e=>row([e.name,e.cc,e.ct==='직접'?'직접 (공정 하나)':'간접 (공정에 나눔)',W(e.amt)])),row(['합계','','',W(r.slipSum)],'sub')];
+   const t3=[...E.map(e=>row([e.cc+' · '+e.name,e.procs.join(' / '),W(e.mfg),W(e.pkg)])),row(['합계','',W(sum(E,e=>e.mfg)),W(sum(E,e=>e.pkg))],'sub')];
+   const lr=Object.values(r.lots).map(x=>row([x.id,x.type,W(x.lab),W(x.exp),W(x.conv)],x.conv?'':'hl'));if(r.un.mfg+r.un.pkg)lr.push(row(['어느 Lot에도 못 붙은 금액','','','',W(r.un.mfg+r.un.pkg)],'hl'));
+   lr.push(row(['합계','',W(sum(Object.values(r.lots),x=>x.lab)),W(sum(Object.values(r.lots),x=>x.exp)),W(r.lotConv)],'sub'));
+   const st=[['계정',r.slipSum+r.extra],['원가요소',r.slipSum],['원가센터',r.slipSum],['공정',r.procSum],['Lot',r.lotConv]];
+   return `<p class="formula">${RNG()} 단별 합계: ${st.map(([n,v],i)=>`${n} ${W(v)}${i&&Math.abs(v-st[i-1][1])>=1?' (줄어듦)':''}`).join(' → ')}</p>`
+  +`<h3>1단 · 계정 → 원가요소</h3>`+tbl(['계정','전표 금액','원가요소','금액','나누는 근거'],t1,'stack')+ckH(r,'slip')
+  +`<h3>2단 · 원가요소 × 원가센터</h3>`+tbl(['원가요소','원가센터','센터 성격','금액'],t2,'stack')
+  +`<h3>3단 · 원가요소 × 공정</h3>`+tbl(['센터 · 원가요소','공정 기준','제조 공정','포장 공정'],t3,'stack')
+  +`<h3>4단 · 공정 → Lot</h3>`+tbl(['Lot','공정','노무비','경비','가공비'],lr,'stack')+ckH(r,'proc')}},
+{c:'Lot 원가 집계',t:'Lot 원가를 모아 완성과 재공을 가른다',n:['cc'],src:'n4',
+ w:'<p>재료비와 가공비를 Lot별로 모아요. 제조 Lot 원가는 포장수량 비율로 포장 Lot에 넘어가고, 포장 Lot에는 부재료와 포장 공정 가공비가 더해집니다. 그다음 Lot마다 완성인지 재공인지 통째로 가려요.</p><p>교과서의 환산량 계산과 달리, 재공 Lot은 진척률을 곱하지 않고 쌓인 금액 그대로 재공이 됩니다. 진척률(투입 공수 ÷ 표준 공수)은 기록만 해요.</p>',
+ tip:'같은 품목·제조번호가 두 건 이상이거나 투입과 완성 + 재공이 맞지 않으면 계산이 멈추고, 결과에는 이전 계산 값이 그대로 남아요. 입력이 바뀌지 않았으면 다시 눌러도 계산을 건너뜁니다.',
+ q:['장기 재공이나 폐기 지시 재공은 실무에서 어떻게 정리하나요?','가드에 걸려 계산이 멈추면 보통 어디부터 확인하나요?'],
+ f2:(F,J)=>feb('1월 Lot도 다시 계산된다','<p>2월 결산의 결과에는 1월에 끝난 Lot도 다시 들어 있어요. 같은 Lot인데 1월 마감 때와 금액이 다른 건 자재 단가가 누계로 다시 정해졌기 때문이에요.</p>'+tbl(['Lot','1월 마감 원가','1~2월 누계 계산','차이','1월 → 2월 상태'],Object.values(F.lots).map(x=>{const j=J.lots[x.id];return row([x.id,j?W(j.total):'',W(x.total),j?WS(x.total-j.total):'2월 새 Lot',`${stOf(J,x.id)} → ${stOf(F,x.id)}`],j&&Math.abs(x.total-j.total)>=1?'hl':'')}),'stack')),
+ calc:r=>{const PL=r.PL;
+   const t1=tbl(['제조 Lot','재료비','가공비','합계','처리'],r.ML.map(x=>row([x.id,W(x.mat),W(x.conv),W(x.total),x.moved?'포장 Lot으로 이전':'재공'])),'stack');
+   const t2=tbl(['포장 Lot','제조 Lot','포장수량','비율','넘겨받은 금액'],PL.map(x=>row([x.id,x.from,W(x.qty)+'정',P(x.share),W(x.tr)])),'stack');
+   const t3=tbl(['항목',...PL.map(x=>x.id+' '+x.name)],[row(['제조 Lot에서 이전',...PL.map(x=>W(x.tr))]),row(['부재료',...PL.map(x=>W(x.mat))]),row(['포장 가공비',...PL.map(x=>W(x.conv))]),row(['합계',...PL.map(x=>W(x.total))],'sub'),row(['완성 수량',...PL.map(x=>W(x.n)+x.u)]),row(['단위 원가',...PL.map(x=>W(x.unit)+'원')],'hl'),row([`${MO()} 판정`,...PL.map(x=>x.done?'완성':'재공')])]);
+   const bars=PL.map(x=>{const parts=[['나정',x.tr,'b1'],['부재료',x.mat,'b2'],['가공비',x.conv,'b3']];return `<div class="bars"><h3>${x.id} ${x.name} 1${x.u} ${W(x.unit)}원</h3>${parts.map(([n,v,c])=>`<div class="bar"><span>${n}</span><div class="track"><i class="${c}" style="width:${(v/x.total*100).toFixed(1)}%"></i></div><b>${W(v/x.n)}원 · ${P(v/x.total)}</b></div>`).join('')}</div>`}).join('');
+   return '<h3>제조 Lot</h3>'+t1+'<h3>제조 Lot을 포장 Lot으로</h3>'+t2+'<h3>포장 Lot</h3>'+t3+bars+ckH(r,'lot')}},
+{c:'제상품 수불',t:'완성 원가가 제품 재고 금액이 된다',n:['jp'],src:'n5',
+ w:'<p>제품 입고 금액은 완성 Lot 원가에서 와요. 기초와 입고를 합쳐 평균단가를 내고 판매, 견본, 기말 금액을 계산합니다. 견본·폐기는 판매가 아닌 타계정 출고예요.</p><p>1월에 시험 판정일 기준이면 P-02가 아직 재공이라 100T 병에는 1월 입고가 없습니다.</p>',
+ tip:'제상품 타계정 전표는 원가 계산 뒤에 만들어요. 보통 제조원가가 아닌 계정으로 가서 이미 끝난 원가를 바꾸지 않기 때문이에요. 수불단가반영은 조회가 아니라 품목의 수불원가를 이번 달 단가로 덮어쓰는 버튼입니다.',
+ q:['재포장·추가 포장 실적은 제상품 수불에서 어떻게 처리되나요?','수불단가반영은 언제 누르고, 품목의 수불원가는 어디에 쓰이나요?'],
+ f2:(F,J)=>feb('제품도 기초는 전년 말, 금액은 누계','<p>제상품 수불도 연누계라 기초는 전년 12월 말이고, 입고·판매는 1~2월 누계예요. 판매 출고 금액의 2월 몫은 누계에서 1월 마감 금액을 뺍니다. 기말은 잔액이라 그대로 2월 말 재고예요.</p>'+tbl(['제품','1월 마감 판매 금액','누계 판매 금액','2월 몫','누계 평균단가'],F.fg.map((g,i)=>row([g.name,W(J.fg[i].salA),W(g.salA),W(g.salA-J.fg[i].salA),W(g.avg)])),'stack')),
+ calc:r=>tbl(['제품','기초 (전년 말)',`입고 (${RNG()})`,'평균단가','판매','견본(타계정)','기말'],r.fg.map(g=>row([g.name+' ('+g.u+')',qa(g.open[0],g.oa),qa(g.inQ,g.inA),W(g.avg),qa(g.sold,g.salA),g.smp?qa(g.smp,g.smpA):'',qa(g.endQ,g.endA)])),'stack')
+  +'<h3>제상품 타계정 전표</h3>'+tbl(['출고','차변','대변','금액'],r.fg.filter(g=>g.smp).map(g=>row([`${g.name} 견본 ${W(g.smp)}${g.u} (${RNG()})`,'견본비','제품',W(g.smpA)])),'stack')},
+{c:'결산 분개',t:'기말 재고로 매출원가를 구하고 전표를 만든다',n:['ac'],src:'n5',
+ w:'<p>매출원가는 판매 수량 × 단가를 옮기는 게 아니라, 결산 양식에 기말 재고를 넣어 구해요. 기초 제품 + 당기제품제조원가 − 타계정 − 기말 제품 = 제품매출원가입니다. 판매 출고 금액은 맞는지 대조하는 데 써요.</p><p>결산 분개 한 장에 원재료비 대체부터 재공품, 제품, 매출원가, 손익 대체까지 들어갑니다.</p>',
+ tip:'직접 입력한 기말 재고 금액이 있으면 계산값보다 우선해요. 마감분개생성은 같은 월말 결산 분개를 상태와 상관없이 지우고 다시 만들고, 다음 달 1일 차감 분개는 따로 만들어야 합니다.',
+ q:['결산 분개를 다시 만들어야 하는 경우(늦게 승인된 전표 등)는 얼마나 자주 있나요?','기말 재고를 직접 입력하는 경우는 언제인가요?','연누계에서 2월 손익의 매출원가는 2월 몫(누계 − 1월)으로 보나요?'],
+ f2:(F,J)=>feb('결산 분개도 누계, 2월 1일에 차감',`<p>결산 양식은 1월부터 그 달까지의 승인 전표를 모아 계산해요. 그래서 2월 말 결산 분개는 1~2월 누계 금액이고, 2월 1일 차감 분개가 1월 것을 되돌려 2월 장부에는 2월 몫만 남습니다. 차감 분개는 마감분개생성과 따로 만들어요.</p>`
+   +tbl(['일자','결산 분개 중 제품매출원가 줄','금액'],[row(['1/31','1월 결산 분개 (1월 누계)',W(J.cogs)]),row(['2/1','차감 분개 (1월 분개를 음수로)','−'+W(J.cogs)]),row(['2/28','2월 결산 분개 (1~2월 누계)',W(F.cogs)]),row(['2월 장부의 제품매출원가','',W(F.cogs-J.cogs)],'hl')],'stack')
+   +`<p class="mute" style="margin-top:8px">아래 제조원가명세서의 기초 재공품은 1월 말 재공(${W(J.wip)}원)이 아니라 전년 12월 말(0원)이에요. 1월 말 재공 Lot은 범위 안에서 다시 계산되기 때문입니다.</p>`),
+ calc:r=>{const bo=sum(r.fg,g=>g.oa),sm=sum(r.fg,g=>g.smpA),en=sum(r.fg,g=>g.endA);
+   return `<h3>제조원가명세서 (${RNG()}, 장부 기준)</h3>`+tbl(['항목','금액'],[row(['원재료비 (생산 투입)',W(r.rawUse)]),row(['부재료비 (생산 투입)',W(r.subUse)]),row(['노무비',W(r.labor)]),row(['제조경비',W(r.bookExp)]),row(['총제조비용',W(r.tmc)],'sub'),row(['+ 기초 재공품 (전년 12월 말)','0']),row([`− 기말 재공품 (${r.nWip}개 Lot)`,W(r.wip)]),row(['당기제품제조원가',W(r.cogm)],'hl')])
+   +ckH(r,'cogm')
+   +`<h3>제품매출원가 (${RNG()}, 결산 양식)</h3>`+tbl(['항목','금액'],[row(['기초 제품 (전년 말)',W(bo)]),row(['+ 당기제품제조원가 (완성 Lot)',W(r.fin)]),row(['− 타계정 (견본)',W(sm)]),row(['− 기말 제품',W(en)]),row(['제품매출원가',W(r.cogs)],'hl')])
+   +ckH(r,'cogs')
+   +'<h3>결산 분개 (요약)</h3>'+tbl(['차변','대변','금액'],[row(['원재료비','원재료',W(r.rawUse)]),row(['부재료비','부재료',W(r.subUse)]),row(['재공품','원재료비·부재료비·노무비·제조경비',W(r.tmc)]),row(['제품','재공품',W(r.cogm)]),row(['제품매출원가','제품',W(r.cogs)]),row(['이후 손익, 이익잉여금 대체','',''])],'stack left')}},
+{c:'재고 대사',t:'숫자가 다르면 질문부터 맞춘다',n:['rc'],src:'n6',
+ w:'<p>같은 제품의 재고가 화면마다 다를 때 두 숫자를 억지로 같게 만들지 않아요. 어느 서랍을 읽는지, 언제 기준인지, 무엇을 빼는지를 같게 맞춘 뒤 남는 차이를 설명합니다.</p><p>1월에 시험 판정일 기준으로 바꾸면 100T 병에서 창고와 원가 수불이 1,500병 차이 나요. 판정이 2월이라 원가는 재공으로 보지만 창고에는 1월 31일에 들어왔기 때문인 시점 차이예요. 입고 금액 미확정을 켜면 입고 비교에도 차이가 생깁니다.</p>',
+ tip:'설명되는 차이(시점·범위·기준)는 남아 있어도 돼요. 설명되지 않는 차이만 조사합니다. 월 수불의 기말은 집계를 누른 시점의 결과이고 창고의 지금 재고가 아니에요.',
+ q:['매달 대사할 때 꼭 보는 화면과 허용하는 차이 기준이 있나요?'],
+ f2:(F,J)=>feb('시점 차이는 다음 달에 풀린다',(J.fgDiff+J.inDiff)?`<p>1월에 있던 설명할 차이 ${J.fgDiff+J.inDiff}건이 2월에는 ${F.fgDiff+F.inDiff}건이에요. P-02 시험 판정과 입고 금액 확정이 2월에 끝나면서 1월의 시점 차이가 사라졌습니다. 다음 달에도 남는 차이는 시점 차이가 아니니 조사 대상이에요.</p>`:'<p>1월 결산에서 시험 판정일 기준이나 입고 금액 미확정을 켜 보세요. 1월에 생긴 차이가 2월 결산에서 사라지는 걸 볼 수 있어요.</p>'),
+ calc:r=>`<h3>제품 재고 비교 (${MO()} 말 수량)</h3>`+tbl(['제품','창고 (영업 입고 기준)','원가 수불 기말','차이','설명'],r.fg.map(g=>{const d=g.endQ-g.whQ;return row([g.name,W(g.whQ)+g.u,W(g.endQ)+g.u,d?W(d):'0',d?'시험 판정 전이라 원가는 재공 (시점 차이)':'일치'],d?'hl':'')}),'stack')
+  +'<h3>입고 비교 (금액)</h3>'+tbl(['품목','회계 전표 금액','입고 확정금액','차이','설명'],r.mats.map(x=>{const d=x.slip-x.ia;return row([x.name,W(x.slip),W(x.ia),d?W(d):'0',d?'입고 단가 정산 전':'일치'],d?'hl':'')}),'stack')
+  +`<div class="check${r.fgDiff+r.inDiff?'':' ok'}"><b>${r.fgDiff+r.inDiff?'설명할 차이 '+(r.fgDiff+r.inDiff)+'건':'차이 없음'}</b>${r.fgDiff+r.inDiff?'모두 시점이나 정산 상태로 설명되는 차이예요.':'창고와 원가, 전표와 입고가 모두 맞아요.'}</div>`},
+{c:'고장 진단',t:'숫자가 틀어지면 어디서 잡히는가',n:['cc','rc'],src:'n4',
+ w:'<p>실제 마감에서 시간이 가장 많이 드는 건 계산보다 원인 찾기예요. 오른쪽 「고장 시나리오」를 켜면 원천 자료에 흔한 실수를 넣고 결산을 다시 돌립니다. 어떤 숫자가 틀어지는지, 계산 전 자료 확인과 계산 검증 중 어디서 잡히는지 비교해 보세요.</p><p>검증을 모두 통과하는데 숫자는 틀린 조용한 고장이 가장 위험해요. 그런 고장은 계산 전 자료 확인에서만 잡힙니다.</p>',
+ tip:'증상을 만나면 화면 문구와 실행 기록, 자료 확인 줄, 결과 테이블, 원천 자료 순서로 따라가요. 자료 확인 창은 경고만 하고 계산을 막지 않으니, 남은 경고를 그냥 넘기지 않는 습관이 중요합니다.',
+ q:['실제 마감에서 가장 자주 나오는 고장은 무엇인가요?','자료 확인 경고가 남은 채로 계산을 진행하는 경우가 있나요? 그때 기준은 무엇인가요?'],
+ f2:()=>feb('1월 실수는 2월에도 다시 계산된다','<p>연누계라 2월 결산은 1월 원천 자료를 다시 읽어요. 1월 원천을 고치지 않으면 같은 실수가 2월 누계에 그대로 들어가고, 고치면 1월분까지 2월에 함께 바로잡혀 2월 몫이 출렁입니다. 입고 금액 미확정은 2월에 확정된 것으로 봐요.</p>'),
+ calc:r=>diag(r)}
+];
+
+const DEF={step:0,mo:1,api:1900000,api2:2100000,basis:'mh',done:'in',may:130,...OFF};
+const S={...DEF};
+try{const v=JSON.parse(localStorage.getItem('pcost2-state')||'{}');if(v&&typeof v==='object')Object.assign(S,v)}catch(e){}
+const clamp=()=>{S.step=Math.max(0,Math.min(STEPS.length-1,S.step|0));S.mo=S.mo===2?2:1;if(!(S.api>0))S.api=DEF.api;if(!(S.api2>0))S.api2=DEF.api2;for(const x of SC)S[x.id]=!!S[x.id];if(!BN[S.basis])S.basis='mh';if(S.done!=='test')S.done='in';if(!(S.may>0))S.may=DEF.may};
+const save=()=>{try{localStorage.setItem('pcost2-state',JSON.stringify(S))}catch(e){}};
+const getNote=(i,k)=>{try{return localStorage.getItem((k||'pcost2-note-')+i)||''}catch(e){return ''}};
+const DIAG=STEPS.length-1;
+
+$('scs').innerHTML=SC.map(x=>`<label class="tick" for="sc-${x.id}"><input id="sc-${x.id}" type="checkbox" data-sc="${x.id}"> ${x.name}</label>`).join('');
+function sync(){$('api').value=S.api;$('api2').value=S.api2;$('basis').value=S.basis;$('done').value=S.done;for(const x of SC)$('sc-'+x.id).checked=S[x.id]}
+
+function render(){
+  const J=calc(S,1),r=S.mo===2?calc(S,2):J,st=STEPS[S.step],on=new Set(st.n),last=STEPS.length-1,act=SC.filter(x=>S[x.id]).length,li=S.mo-1;
+  const show=n=>S.step===0||S.step>=last-1||S.step>=n.s;
+  for(const b of document.querySelectorAll('.seg button'))b.setAttribute('aria-pressed',String(+b.dataset.mo===S.mo));
+  $('flow').innerHTML=NODES.map(n=>`<div class="node${on.has(n.id)?' on':''}"><b>${n.t}</b><span>${n.l[li]}</span><strong>${show(n)?n.v(r,J):'—'}</strong></div>`).join('<div class="arr" aria-hidden="true">→</div>');
+  $('chips').innerHTML=STEPS.map((s,i)=>`<button type="button" role="tab" data-i="${i}" aria-selected="${i===S.step}" class="${i===S.step?'cur':''}">${s.c}${i===DIAG&&act?' ('+act+')':''}</button>`).join('');
+  $('alert').innerHTML=act?`<div class="alert"><span>고장 시나리오 ${act}개 켜짐 · 검증 실패 ${r.fails.length}건${r.halted?' · 실제 시스템이라면 원가 계산이 멈춰요':''}${!r.fails.length?' · 검증이 못 잡는 조용한 고장이에요':''}</span>${S.step!==DIAG?`<button type="button" data-go="${DIAG}">진단 보기</button>`:''}</div>`:'';
+  $('scount').textContent=`${S.step+1} / ${STEPS.length} 단계 · ${S.mo===2?'2월 결산 (1~2월 누계)':'1월 결산'}`;
+  $('stitle').textContent=st.t;
+  $('what').innerHTML=st.w;
+  $('calc').innerHTML=(S.mo===2&&st.f2?st.f2(r,J):'')+st.calc(r,J);
+  $('tip').textContent=st.tip;
+  const n=NOTION[st.src];
+  $('qs').innerHTML=st.q.map(q=>`<li>${q}</li>`).join('');
+  $('prev').disabled=S.step===0;$('next').disabled=S.step===last;
+  $('kh').textContent=S.mo===2?'2월 결과':'1월 결과';
+  $('kl0').textContent=S.mo===2?'주성분 평균단가 (누계)':'주성분 평균단가';
+  $('k0').textContent=W(r.m.api.avg)+'원';
+  $('kl1').textContent=`30T 1상자 원가 (${r.lot30.id})`;
+  $('k1').textContent=W(r.lot30.unit)+'원';
+  $('kl2').textContent='100T 1병 원가 (P-02)';
+  $('k2').textContent=W(r.lots['P-02'].unit)+'원';
+  $('k3').textContent=MW(r.wip);
+  $('kl4').textContent=S.mo===2?'제품매출원가 (2월 몫)':'제품매출원가';
+  $('k4').textContent=MW(S.mo===2?r.cogs-J.cogs:r.cogs);
+  $('k5').textContent=r.fails.length+'건';$('k5w').className='kpi'+(r.fails.length?' warn':'');
+  const may=$('may');if(may)may.addEventListener('input',e=>{const v=+e.target.value;if(v>0){S.may=v;save();$('yr').innerHTML=yr(v)}});
+}
+
+function go(i,scroll){
+  S.step=Math.max(0,Math.min(STEPS.length-1,i));
+  save();render();
+  if(scroll){const t=document.querySelector('.seg');if(t.getBoundingClientRect().top<0)t.scrollIntoView({block:'start'})}
+  const c=document.querySelector('#chips .cur');if(c)c.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+const upd=()=>{save();render()};
+
+$('chips').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(b)go(+b.dataset.i,false)});
+document.querySelector('.seg').addEventListener('click',e=>{const b=e.target.closest('button[data-mo]');if(b){S.mo=+b.dataset.mo;upd()}});
+document.querySelector('article').addEventListener('click',e=>{const b=e.target.closest('button[data-go]');if(b)go(+b.dataset.go,true)});
+$('prev').addEventListener('click',()=>go(S.step-1,true));
+$('next').addEventListener('click',()=>go(S.step+1,true));
+$('api').addEventListener('input',e=>{const v=+e.target.value;if(v>0){S.api=v;upd()}});
+$('api2').addEventListener('input',e=>{const v=+e.target.value;if(v>0){S.api2=v;upd()}});
+$('basis').addEventListener('change',e=>{S.basis=e.target.value;upd()});
+$('done').addEventListener('change',e=>{S.done=e.target.value;upd()});
+$('scs').addEventListener('change',e=>{const id=e.target.dataset.sc;if(id){S[id]=e.target.checked;upd()}});
+$('scoff').addEventListener('click',()=>{Object.assign(S,OFF);sync();upd()});
+$('reset').addEventListener('click',()=>{S.api=DEF.api;S.api2=DEF.api2;S.basis=DEF.basis;S.done=DEF.done;S.may=DEF.may;sync();upd()});
+const clip=async txt=>{try{await navigator.clipboard.writeText(txt);$('copied').textContent='복사했어요'}catch(e){$('copied').textContent='복사할 수 없어요. 질문 목록을 직접 선택해 주세요.'}setTimeout(()=>{$('copied').textContent=''},2500)};
+$('copy').addEventListener('click',()=>clip('## 원가 마감: 선배에게 확인할 질문\n\n'+STEPS.map(s=>`### ${s.c}\n`+s.q.map(q=>`- [ ] ${q}`).join('\n')).join('\n\n')));
+const oldNotes=()=>{const out=[];for(let i=0;i<13;i++){const n=getNote(i).trim();if(n)out.push(`[${STEPS[i]?.c||'단계 '+(i+1)}]\n${n}`)}for(let i=0;i<11;i++){const n=getNote(i,'pcost-note-').trim();if(n)out.push('[첫 버전 메모]\n'+n)}return out};
+if(oldNotes().length)$('oldcopy').hidden=false;
+$('oldcopy').addEventListener('click',()=>clip(oldNotes().join('\n\n')));
+
+window.claude?.hot?.snapshot?.(()=>({...S}));
+const start=d=>{if(d&&typeof d==='object')Object.assign(S,d);clamp();sync();go(S.step,false)};
+const h=window.claude?.hot;
+h?.ready?h.ready(start):start(h?.data??{});
+}
+</script>
+</body>
+</html>
